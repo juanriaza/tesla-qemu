@@ -1,0 +1,27 @@
+FROM --platform=linux/amd64 ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xserver-xorg-video-all \
+    xserver-xorg-input-all \
+    xserver-xorg-input-evdev \
+    libgl1-mesa-dri \
+    libgles2-mesa \
+    libvirglrenderer1 \
+    squashfs-tools \
+    e2fsprogs \
+    cryptsetup-bin \
+    busybox-static \
+    cpio \
+    gzip \
+    gcc \
+    libc6-dev \
+    libx11-dev \
+    libxtst-dev \
+    linux-libc-dev \
+    python3 \
+    binutils \
+    file \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*

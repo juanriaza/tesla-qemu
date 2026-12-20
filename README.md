@@ -89,6 +89,38 @@ If everything works, the QtCar UI should appear:
 
 ![QtCar UI](./docs/qtcar.jpg)
 
+## macOS (Apple Silicon) & Faithful Linux `5.4.302-PLK` Mode
+
+On macOS (`arm64`), build the aligned `5.4.302-PLK` kernel and verified `dm-verity` + `LUKS2` LVM `ivg` images via Docker (OrbStack / Docker Desktop), then boot with TCG + optional virtual TPM 2.0 (`brew install swtpm`):
+
+```bash
+# 1. Build Linux 5.4.302-PLK (AppArmor D-Bus/af_unix/SO_PEERSEC, MS_NOSYMFOLLOW, lockdown,
+#    TPM 2.0, dm-verity/LUKS2, dummy_hcd/configfs, full stock .ko ABI alignment)
+./build-kernel-5.4.sh
+
+# 2. Build immutable out/rootfs.sqsh + dm-verity tree + LUKS2 out/data.luks.img + out/initramfs.cpio.gz
+./build-macos.sh /path/to/2026.26.6.5.ice
+
+# Optional: build unpatched strict-audit image (out/rootfs-strict.sqsh + .verity, zero binary patches)
+STRICT_AUDIT=1 ./build-macos.sh /path/to/2026.26.6.5.ice
+
+# 3. Boot QEMU (SNAPSHOT=1 keeps data/TPM clean; auto-enables dm-verity, LUKS2, and swtpm TPM 2.0)
+SNAPSHOT=1 ./qemu/start-macos.sh
+
+# Optional modes:
+#   CAN_SIM=1 SNAPSHOT=1 ./qemu/start-macos.sh        # Auto-start ETH_CAN -> vehiclelink.ko -> vcan0 telemetry
+#   STRICT_AUDIT=1 SNAPSHOT=1 ./qemu/start-macos.sh   # Unpatched binaries + pure stock iptables (no SSH, serial ttyS0 only)
+#   VERITY=0 LUKS=0 TPM=0 ./qemu/start-macos.sh       # Direct boot without initramfs/verity/LUKS/TPM
+```
+
+Inside the serial console (`bash-3.2#`):
+
+```bash
+/root/start.sh
+```
+
+Then connect via SSH (`ssh -p 2222 root@127.0.0.1`), simulate arbitrary USB devices with `/root/usb-gadget.sh`, inject/dump CAN traffic via `/usr/local/bin/can-gw-sim`, or launch the UI with `/root/start-qtcar.sh`.
+
 ## Notes
 
 - Touch input is handled through `x11-input-proxy`, which maps the QEMU USB tablet into X11 clicks and a uinput multitouch device exposed as `/dev/input/touch`.
