@@ -146,6 +146,7 @@ FORCE_MESA_LIBS=(
 # Support libraries copied ONLY if absent in the stock firmware, so we NEVER overwrite
 # stock Tesla libraries such as libsystemd.so.0 (0.41.0) or libudev.so.1 (1.6.3).
 FALLBACK_SUPPORT_LIBS=(
+    libgpg-error.so.0
     libudev.so.1
     libsystemd.so.0
     libxml2.so.2
@@ -396,6 +397,13 @@ mkdir -p /mnt/disk/var/etc/ssh /mnt/disk/root/.ssh /mnt/disk/home/tesla/.ssh /mn
 cp /repo/cache/ssh/ssh_host_ecdsa_key /mnt/disk/var/etc/ssh/
 cp /repo/cache/ssh/ssh_host_ed25519 /mnt/disk/var/etc/ssh/
 chmod 600 /mnt/disk/var/etc/ssh/ssh_host_*
+# 38.6: /var/etc -> ../run in the rootfs, so the copies above land under /run (hidden by
+# tmpfs at boot) and /etc/ssh/ssh_host_* are symlinks to /var/etc/ssh/*. Keep lab keys in
+# /etc/ssh/qemu-host-keys so /root/start.sh can restore them into the real /var/etc/ssh.
+mkdir -p /mnt/disk/etc/ssh/qemu-host-keys
+cp /repo/cache/ssh/ssh_host_ecdsa_key /mnt/disk/etc/ssh/qemu-host-keys/ssh_host_ecdsa_key
+cp /repo/cache/ssh/ssh_host_ed25519 /mnt/disk/etc/ssh/qemu-host-keys/ssh_host_ed25519_key
+chmod 600 /mnt/disk/etc/ssh/qemu-host-keys/ssh_host_*
 if [ -s /repo/cache/ssh/authorized_keys ]; then
     cp /repo/cache/ssh/authorized_keys /mnt/disk/root/.ssh/authorized_keys
     cp /repo/cache/ssh/authorized_keys /mnt/disk/home/tesla/.ssh/authorized_keys
@@ -408,6 +416,8 @@ cat <<EOSSH > /mnt/disk/etc/ssh/sshd_config_qemu
 PermitRootLogin yes
 PubkeyAuthentication yes
 PasswordAuthentication yes
+HostKey /etc/ssh/qemu-host-keys/ssh_host_ecdsa_key
+HostKey /etc/ssh/qemu-host-keys/ssh_host_ed25519_key
 EOSSH
 
 if [ -d /repo/cache/alpine-iso/boot ]; then

@@ -260,6 +260,9 @@ NETDEV_OPT="user,id=network0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22"
 if [ "$STRICT_AUDIT" = "1" ]; then
     NETDEV_OPT="user,id=network0"
 fi
+if [ -n "${GUESTFWD:-}" ]; then
+    NETDEV_OPT="${NETDEV_OPT},guestfwd=${GUESTFWD}"
+fi
 
 QEMU_CMD=(
     qemu-system-x86_64

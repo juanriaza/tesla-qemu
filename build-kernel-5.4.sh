@@ -412,6 +412,21 @@ make "${MAKE_ARGS[@]}" x86_64_defconfig
     --module CONFIG_SND_USB_LINE6 \
     --module CONFIG_SND_USB_UA101
 
+if [ "${KERNEL_LOCALVERSION}" = "-INFOZ" ]; then
+    # Tesla 2026.38.6 (AMD) rootfs ships no usbhid/usb-storage/cdc-acm/snd-usb-audio .ko:
+    # they are built into its 5.4.302-INFOZ kernel (see lib/modules/5.4.302-INFOZ/modules.builtin).
+    # hid-generic is also built in here: the stock 38.6 hid-generic.ko (GCC 14.3) is rejected
+    # by this 5.4.302 kernel with "Skipping invalid relocation target ... type 1" (R_X86_64_64).
+    # Building usbhid + hid-generic in gives working HID input (YubiKey 1050:0407) without it.
+    echo "--- Applying 2026.38.6 AMD built-in USB/HID/audio alignment ---"
+    ./scripts/config \
+        --enable CONFIG_USB_HID \
+        --enable CONFIG_HID_GENERIC \
+        --enable CONFIG_USB_STORAGE \
+        --enable CONFIG_USB_ACM \
+        --enable CONFIG_SND_USB_AUDIO
+fi
+
 make "${MAKE_ARGS[@]}" olddefconfig
 
 echo "--- Verifying key config symbols ---"

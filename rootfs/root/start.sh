@@ -1,5 +1,8 @@
 #!/bin/bash
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Supervisors live in /run/service; stock 38.6 run scripts call `sv start/stop/check`
+# (qtcar-carserver, qtcar, ...) and need SVDIR to find them.
+export SVDIR=/run/service
 
 STRICT_AUDIT="${STRICT_AUDIT:-0}"
 CAN_SIM="${CAN_SIM:-0}"
@@ -106,6 +109,17 @@ if [ -n "$LVM_PV_DEV" ] && command -v lvm >/dev/null 2>&1; then
 
     if [ -e /dev/ivg/var ]; then
         mount_ext4_with_fallback /dev/ivg/var /var "nosymfollow,noexec,nosuid,nodev" "noexec,nosuid,nodev"
+        # 38.6 rootfs ships /var/etc -> ../run as a fallback; stock /etc/runit/1 runs
+        # mkvar_dir_helper /var/etc to create a real directory on the /var volume.
+        # With /var mounted nosymfollow, following the leftover symlink gives ELOOP.
+        if [ -L /var/etc ]; then rm -f /var/etc; fi
+        mkdir -p /var/etc
+        # 38.6 sshd host keys are /etc/ssh/ssh_host_* -> /var/etc/ssh/*; restore lab keys.
+        if [ -d /etc/ssh/qemu-host-keys ]; then
+            mkdir -p /var/etc/ssh
+            cp -a /etc/ssh/qemu-host-keys/. /var/etc/ssh/
+            chmod 600 /var/etc/ssh/ssh_host_*_key 2>/dev/null || true
+        fi
         mkdir -p /var/log /var/run /var/lock /var/empty /var/etc /var/cache /var/lib
         mount_ext4_with_fallback /dev/ivg/log /var/log "nosymfollow,noexec,nosuid,nodev" "noexec,nosuid,nodev"
         mount_ext4_with_fallback /dev/ivg/home /home "nosymfollow,noexec,nosuid,nodev,usrquota,grpquota,prjquota" "nosymfollow,noexec,nosuid,nodev"
@@ -256,10 +270,12 @@ touch /var/run/test_id
 chown tesla:tesla /var/run/test_id
 chmod 0644 /var/run/test_id
 
-# Load stock Tesla modular USB/CAN drivers from /lib/modules/5.4.302-PLK/
-# (usbhid.ko, hid-generic.ko, usb-storage.ko, and vehiclelink.ko).
+# Load stock Tesla modular USB/CAN drivers from /lib/modules/<uname -r>/
+# 26.6.5 (-PLK): usbhid.ko, hid-generic.ko, usb-storage.ko, vehiclelink.ko as modules.
+# 38.6 AMD (-INFOZ): usbhid/usb-storage are built into the kernel; hid-generic.ko and
+# vehiclelink.ko are stock modules in the rootfs (modprobe is a no-op for built-ins).
 KREL="$(uname -r)"
-if [ "$KREL" = "5.4.302-PLK" ]; then
+if [ "$KREL" = "5.4.302-PLK" ] || [ "$KREL" = "5.4.302-INFOZ" ]; then
     modprobe usbhid 2>/dev/null || true
     modprobe hid-generic 2>/dev/null || true
     modprobe usb-storage 2>/dev/null || true
@@ -302,6 +318,9 @@ start_service_supervisor usb-mic-control
 start_service_supervisor dashcam
 sleep 1
 start_service_supervisor mounterd
+# Stock runsvdir starts every service without a 'down' file; in 26.6.5 this one was
+# launched manually for tests. Supervise it here (it evaluates /var/etc/isebuck as root).
+start_service_supervisor media-webapp-server
 
 # Apply full stock /sbin/firewall (all /etc/firewall.d/*.nat and *.iptables).
 # In normal mode keep QEMU SLIRP SSH (port 22) open; in STRICT_AUDIT=1 leave stock iptables untouched.
@@ -328,6 +347,15 @@ if [ -x /sbin/firewall ] && command -v iptables >/dev/null 2>&1; then
             fi
         done
     fi
+fi
+
+# Keep QEMU SLIRP SSH reachable in normal mode even when stock /sbin/firewall fails
+# (38.6 needs a missing DSCP extension in this rebuilt kernel) and the USB/media subset
+# leaves the INPUT policy at DROP. STRICT_AUDIT=1 keeps the stock firewall untouched.
+if [ "$STRICT_AUDIT" != "1" ] && command -v iptables >/dev/null 2>&1; then
+    iptables -C INPUT -i lo -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -i lo -j ACCEPT
+    iptables -C INPUT -i eth0 -p tcp --dport 22 -j ACCEPT 2>/dev/null || iptables -I INPUT 2 -i eth0 -p tcp --dport 22 -j ACCEPT
+    iptables -C INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I INPUT 3 -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 fi
 
 # Trigger udev coldplug for USB/input devices so stock 80-drivers.rules runs on boot
